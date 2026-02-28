@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en" class="h-full">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI UML Diagram Generator</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    /* Custom scrollbar */
+    ::-webkit-scrollbar { width: 6px; }
+    ::-webkit-scrollbar-track { background: #1e293b; }
+    ::-webkit-scrollbar-thumb { background: #475569; border-radius: 3px; }
+
+    /* PlantUML code editor */
+    #uml-editor {
+      tab-size: 2;
+      font-family: 'Cascadia Code', 'Fira Code', 'JetBrains Mono', monospace;
+      font-size: 0.8125rem;
+      line-height: 1.6;
+      resize: none;
+    }
+
+    /* Highlighted class names in text */
+    mark {
+      background: #fbbf24;
+      color: #1e293b;
+      padding: 1px 4px;
+      border-radius: 3px;
+      font-weight: 600;
+    }
+
+    /* Spinner animation */
+    .spinner { animation: spin 0.8s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* Confidence bar */
+    .conf-bar {
+      height: 6px;
+      border-radius: 3px;
+      transition: width 0.4s ease;
+    }
+  </style>
+</head>
+
+<body class="h-full bg-slate-900 text-slate-200 flex flex-col">
+
+  <!-- ─── Header ──────────────────────────────────────────────────────── -->
+  <header class="flex items-center justify-between px-6 py-4 bg-slate-800 border-b border-slate-700 shrink-0">
+    <div class="flex items-center gap-3">
+      <svg class="w-8 h-8 text-amber-400" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round"
+              d="M6.75 7.5l3 2.25-3 2.25m4.5 0h3M4.5 19.5h15a2.25 2.25 0 002.25-2.25V6.75A2.25 2.25 0 0019.5 4.5h-15A2.25 2.25 0 002.25 6.75v10.5A2.25 2.25 0 004.5 19.5z" />
+      </svg>
+      <h1 class="text-xl font-bold tracking-tight">AI UML Generator</h1>
+    </div>
+    <span class="text-xs text-slate-500">Powered by spaCy + PlantUML</span>
+  </header>
+
+  <!-- ─── Main layout ────────────────────────────────────────────────── -->
+  <main class="flex flex-1 overflow-hidden">
+
+    <!-- ── Left: Input + Extracted components ──────────────────────── -->
+    <aside class="w-[380px] shrink-0 flex flex-col border-r border-slate-700 bg-slate-850">
+
+      <!-- Input area -->
+      <div class="p-4 border-b border-slate-700">
+        <label for="requirements" class="block text-sm font-medium text-slate-400 mb-2">
+          System Requirements
+        </label>
+        <textarea
+          id="requirements"
+          rows="8"
+          class="w-full rounded-lg bg-slate-800 border border-slate-600 text-slate-200 placeholder-slate-500
+                 text-sm px-3 py-2 focus:outline-none focus:ring-2 focus:ring-amber-500 focus:border-transparent"
+          placeholder="e.g. A Student enrolls in a Course. Each Course has a title and credits. A Professor teaches a Course. A GraduateStudent is a type of Student."></textarea>
+
+        <button
+          id="btn-generate"
+          class="mt-3 w-full flex items-center justify-center gap-2 rounded-lg bg-amber-500 hover:bg-amber-400
+                 text-slate-900 font-semibold text-sm py-2.5 transition-colors disabled:opacity-50 disabled:cursor-not-allowed">
+          <!-- Spinner (hidden by default) -->
+          <svg id="spinner" class="hidden spinner w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3">
+            <circle cx="12" cy="12" r="10" stroke-dasharray="56" stroke-dashoffset="14" />
+          </svg>
+          <span id="btn-text">Generate UML</span>
+        </button>
+      </div>
+
+      <!-- Highlighted text -->
+      <div id="highlighted-section" class="hidden p-4 border-b border-slate-700">
+        <h3 class="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">Detected Classes</h3>
+        <div id="highlighted-text" class="text-sm leading-relaxed text-slate-300"></div>
+      </div>
+
+      <!-- Extracted components panel -->
+      <div id="components-panel" class="hidden flex-1 overflow-y-auto p-4">
+        <h3 class="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-3">Extracted Components</h3>
+
+        <!-- Classes -->
+        <div id="classes-list" class="mb-4"></div>
+
+        <!-- Relationships -->
+        <h4 class="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2 mt-2">Relationships</h4>
+        <div id="relationships-list"></div>
+      </div>
+    </aside>
+
+    <!-- ── Centre: UML code editor + action buttons ───────────────── -->
+    <section class="flex flex-col flex-1 min-w-0">
+
+      <!-- Toolbar -->
+      <div class="flex items-center gap-2 px-4 py-2 bg-slate-800 border-b border-slate-700">
+        <span class="text-xs font-medium text-slate-400">PlantUML Code</span>
+        <div class="ml-auto flex items-center gap-2">
+          <button id="btn-copy" title="Copy to clipboard"
+                  class="hidden rounded-md bg-slate-700 hover:bg-slate-600 text-xs text-slate-300 px-3 py-1.5 transition-colors">
+            📋 Copy
+          </button>
+          <button id="btn-download" title="Download .puml file"
+                  class="hidden rounded-md bg-slate-700 hover:bg-slate-600 text-xs text-slate-300 px-3 py-1.5 transition-colors">
+            ⬇ Download
+          </button>
+          <button id="btn-re-render" title="Re-render after edits"
+                  class="hidden rounded-md bg-indigo-600 hover:bg-indigo-500 text-xs text-white px-3 py-1.5 transition-colors">
+            ▶ Re-render
+          </button>
+        </div>
+      </div>
+
+      <!-- Editor + Preview split -->
+      <div class="flex flex-1 overflow-hidden">
+        <!-- Code editor -->
+        <div class="w-1/2 border-r border-slate-700 flex flex-col">
+          <textarea
+            id="uml-editor"
+            class="flex-1 w-full bg-slate-900 text-green-400 px-4 py-3 focus:outline-none"
+            spellcheck="false"
+            placeholder="PlantUML code will appear here after generation…"></textarea>
+        </div>
+
+        <!-- Diagram preview -->
+        <div class="w-1/2 flex items-center justify-center bg-white overflow-auto p-4">
+          <div id="preview-placeholder" class="text-slate-400 text-sm text-center select-none">
+            <svg class="mx-auto w-16 h-16 mb-3 text-slate-300" fill="none" stroke="currentColor" stroke-width="1" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M2.25 15.75l5.159-5.159a2.25 2.25 0 013.182 0l5.159 5.159m-1.5-1.5l1.409-1.409a2.25 2.25 0 013.182 0l2.909 2.909M3.75 21h16.5A2.25 2.25 0 0022.5 18.75V5.25A2.25 2.25 0 0020.25 3H3.75A2.25 2.25 0 001.5 5.25v13.5A2.25 2.25 0 003.75 21z" />
+            </svg>
+            Your UML diagram will appear here
+          </div>
+          <img id="diagram-img" class="hidden max-w-full max-h-full" alt="UML Diagram" />
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ─── Error toast ─────────────────────────────────────────────────── -->
+  <div id="toast" class="fixed bottom-6 right-6 z-50 hidden">
+    <div class="rounded-lg bg-red-600 text-white text-sm px-5 py-3 shadow-lg flex items-center gap-2">
+      <span id="toast-msg"></span>
+      <button onclick="document.getElementById('toast').classList.add('hidden')" class="ml-2 font-bold">&times;</button>
+    </div>
+  </div>
+
+  <script src="/static/js/app.js"></script>
+</body>
+</html>
